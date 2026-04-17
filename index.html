@@ -237,7 +237,7 @@
             bytesReceived = 0;
             
             progressWrapper.style.display = 'block';
-            statusText.textContent = `Receiving: ${data.name}...`;
+            statusText.textContent = "Receiving file...";
             
             // Tell sender to start streaming continuously
             conn.send({ type: 'start' });
@@ -291,7 +291,7 @@
         
         progressWrapper.style.display = 'block';
         updateProgress(0);
-        statusText.textContent = `Sending ${fileToSend.name}...`;
+        statusText.textContent = "Sending file...";
 
         // Send metadata first. Wait for receiver's ACK before sending file data.
         conn.send({
