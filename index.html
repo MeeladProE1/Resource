@@ -160,7 +160,8 @@
 
 <script>
     // --- Application State & Constants ---
-    const CHUNK_SIZE = 64 * 1024; // 64KB chunks: Safe limit for WebRTC data channels
+    const CHUNK_SIZE = 128 * 1024; // Increased to 128KB chunks for better speed
+    const MAX_BUFFER = 8 * 1024 * 1024; // 8MB WebRTC buffer limit to prevent crashes
     let peer = null;
     let conn = null;
     let fileToSend = null;
@@ -236,8 +237,8 @@
             progressWrapper.style.display = 'block';
             statusText.textContent = `Receiving: ${data.name}...`;
             
-            // Send Acknowledgement (ACK) so sender knows to start sending chunks
-            conn.send({ type: 'ack' });
+            // Tell sender to start streaming continuously
+            conn.send({ type: 'start' });
         } 
         // 2. Receive File Chunks
         else if (data.type === 'chunk') {
@@ -245,18 +246,14 @@
             bytesReceived += data.data.byteLength;
             
             updateProgress((bytesReceived / incomingFileMeta.size) * 100);
-            
-            // Send ACK for flow control: "I got this chunk, send the next one"
-            // This prevents RAM overload by not flooding the WebRTC buffer.
-            conn.send({ type: 'ack' });
         } 
         // 3. Receive EOF (End of File)
         else if (data.type === 'eof') {
             statusText.textContent = "File received completely. Downloading...";
             saveReceivedFile();
         }
-        // 4. Receive ACK (We are the sender)
-        else if (data.type === 'ack') {
+        // 4. Receive Start signal (We are the sender)
+        else if (data.type === 'start') {
             readAndSendNextChunk();
         }
     }
@@ -311,6 +308,12 @@
             return;
         }
 
+        // Flow control: If the WebRTC buffer is getting full, pause for 50ms
+        if (conn.dataChannel && conn.dataChannel.bufferedAmount > MAX_BUFFER) {
+            setTimeout(readAndSendNextChunk, 50);
+            return;
+        }
+
         // Calculate slice boundaries
         const sliceEnd = Math.min(currentOffset + CHUNK_SIZE, fileToSend.size);
         const chunk = fileToSend.slice(currentOffset, sliceEnd);
@@ -327,9 +330,8 @@
             currentOffset += CHUNK_SIZE;
             updateProgress((currentOffset / fileToSend.size) * 100);
             
-            // Note: We DO NOT recursively call this function here.
-            // We wait for the receiver to send an 'ack' back, which triggers 
-            // handleIncomingData -> readAndSendNextChunk. This is the flow control.
+            // Immediately read the next chunk (creates a fast, continuous loop)
+            readAndSendNextChunk();
         };
         
         reader.readAsArrayBuffer(chunk);
